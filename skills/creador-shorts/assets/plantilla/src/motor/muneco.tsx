@@ -3,6 +3,7 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
 import { useVariante, variarColores } from "./variante";
+import { useTema } from "./tema";
 
 export const TINTA = "#18181b";
 export const PAPEL = "#fcfaf2";
@@ -86,7 +87,8 @@ const parpadea = (f: number, desfase: number) => (f + desfase) % 78 < 3;
 
 export const Muneco: React.FC<{ x: number; y: number; escala: number; personaje: Personaje; pose: Pose; luz: Luz; id: string; voltear?: boolean }> = ({ x, y, escala, personaje, pose, luz, id, voltear }) => {
   const f = useCurrentFrame();
-  const p = variarColores(personaje, useVariante().semilla);
+  const tema = useTema();
+  const p = variarColores(personaje, useVariante().semilla, tema.id === "libreta");
   const alto = p.alto ?? 1;
   const paso = pose.andar ?? 0;
   const anda = pose.andar !== undefined;
@@ -116,7 +118,7 @@ export const Muneco: React.FC<{ x: number; y: number; escala: number; personaje:
   const brazo = (h: Punto, m: Punto, lado: number) => `M ${h.x} ${h.y} Q ${(h.x + m.x) / 2 + lado * 22} ${(h.y + m.y) / 2 + 18} ${m.x} ${m.y}`;
   const ropaOscura = p.ropaOscura ?? "rgba(0,0,0,0.18)";
   const piel = p.piel ?? PAPEL;
-  const vaiven = Math.sin(Math.floor(f / 4) * 2.3 + (pose.parpadeo ?? 0)) * 0.85;
+  const vaiven = tema.id === "libreta" ? Math.sin(Math.floor(f / 4) * 2.3 + (pose.parpadeo ?? 0)) * 0.85 : 0;
   const cy = cabezaY;
 
   const ojos = () => {

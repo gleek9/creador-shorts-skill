@@ -17,7 +17,10 @@ def crear_profundidad(jpg_path: Path, prof_path: Path) -> None:
         gray = frame.to_ndarray(format="gray").astype(np.float32) / 255.0
     grad = np.repeat(np.linspace(0.25, 0.92, H, dtype=np.float32)[:, None], W, axis=1)
     depth = np.clip(grad * 0.85 + (1.0 - gray) * 0.15, 0.05, 1.0)
-    arr = (depth * 255).astype(np.uint8)
+    # Suavizado ligero para evitar saltos bruscos en el relieve 3D
+    pad = np.pad(depth, 2, mode="edge")
+    depth = sum(pad[dy : dy + H, dx : dx + W] for dy in range(5) for dx in range(5)) / 25.0
+    arr = (np.clip(depth, 0.05, 1.0) * 255).astype(np.uint8)
     with av.open(str(prof_path), mode="w") as oc:
         stream = oc.add_stream("png", rate=1)
         stream.width, stream.height, stream.pix_fmt = W, H, "gray"

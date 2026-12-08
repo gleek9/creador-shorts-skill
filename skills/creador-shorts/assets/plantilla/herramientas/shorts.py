@@ -28,7 +28,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 GUIONES = RAIZ / "Guiones"
 TU_VOZ = RAIZ / "Audios"
 LISTOS = RAIZ / "Vídeos listos"
-RITMO_VOZ = 1.1
+RITMO_VOZ = float(os.environ.get("SHORTS_RITMO", "1.0"))
 VOCES = RAIZ / "public" / "voces"
 SALIDA = RAIZ / "salida"
 WINDOWS = os.name == "nt"
@@ -147,7 +147,11 @@ def cmd_voz(args):
     destino = VOCES / str(n)
     destino.mkdir(parents=True, exist_ok=True)
     voz = destino / "voz.mp3"
-    subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(original), "-af", f"atempo={RITMO_VOZ},loudnorm=I=-20:TP=-2:LRA=11", "-ar", "44100", "-ac", "1", "-b:a", "192k", str(voz)], check=True)
+    filtros_voz = ["highpass=f=80", "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120"]
+    if abs(RITMO_VOZ - 1.0) > 0.01:
+        filtros_voz.append(f"atempo={RITMO_VOZ}")
+    filtros_voz.append("loudnorm=I=-18:TP=-2:LRA=9")
+    subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(original), "-af", ",".join(filtros_voz), "-ar", "44100", "-ac", "1", "-b:a", "192k", str(voz)], check=True)
     texto = guion(n)
     palabras_guion = texto.split()
     print("Escuchando la voz palabra a palabra (la primera vez descarga el modelo, ~500 MB)…", flush=True)
@@ -192,9 +196,7 @@ def cmd_voz(args):
 
 def cmd_montar(args):
     n = numero(args)
-    import random
-
-    variante = int(args[args.index("--variante") + 1]) if "--variante" in args else random.randint(1, 9999)
+    variante = int(args[args.index("--variante") + 1]) if "--variante" in args else 0
     tiempos = VOCES / str(n) / "voz.tiempos.json"
     if not tiempos.exists():
         fallo(f"Antes hay que preparar los tiempos:  shorts voz {n}")
@@ -220,7 +222,13 @@ def cmd_montar(args):
     if d.get("sin_voz") or not voz_mp3.exists():
         subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(bruto), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", str(final)], check=True)
     else:
-        filtro = "[1:a]aresample=48000,aformat=channel_layouts=stereo[voz];[0:a][voz]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
+        filtro = (
+            "[1:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[voz][sc];"
+            "[0:a]aresample=48000,aformat=channel_layouts=stereo[bg];"
+            "[bg][sc]sidechaincompress=threshold=0.02:ratio=4:attack=40:release=300[bgduck];"
+            "[bgduck][voz]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+            "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
+        )
         subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(bruto), "-i", str(voz_mp3), "-filter_complex", filtro, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", str(final)], check=True)
     creditos = {}
     for linea in (RAIZ / "public" / "comun" / "musica" / "CREDITOS.tsv").read_text(encoding="utf-8").splitlines()[1:]:

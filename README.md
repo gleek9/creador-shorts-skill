@@ -1,6 +1,6 @@
 # 🎬 Creador de Shorts Animados (`creador-shorts`)
 
-> Skill para **Gemini / Antigravity**, **Claude Code**, **Codex** y otros agentes compatibles que convierte cualquier idea en un short o vídeo animado (`1080×1920`, 30 FPS) con **escenarios 3D en parallax**, gráficos vectoriales, subtítulos dinámicos, música, efectos de sonido y voz real (o modo sin voz), **100 % adaptado a tu estilo**.
+> Skill para **Gemini / Antigravity**, **Claude Code**, **Codex** y otros agentes compatibles que convierte cualquier idea en un short o vídeo animado (`1080×1920`, 30 FPS) con **temas visuales adaptables**, **escenarios 3D en parallax**, **animaciones con física (`spring`)**, **subtítulos tipo karaoke**, **SFX categorizados** y **mezcla con *ducking* automático**.
 
 [![Repositorio](https://img.shields.io/badge/GitHub-gleek9%2Fcreador--shorts--skill-181717?style=flat&logo=github)](https://github.com/gleek9/creador-shorts-skill)
 [![Remotion](https://img.shields.io/badge/Remotion-4.0-0B84F3?style=flat)](https://www.remotion.dev/)
@@ -54,7 +54,7 @@ La plantilla incluye instaladores listos en `instalar/` (`instalar.ps1` para Win
 
 ## 🚀 Cómo usarla paso a paso
 
-No necesitas saber programar ni editar código: la skill se encarga de preparar el proyecto, alinear el audio, programar las escenas y renderizar el vídeo.
+No necesitas saber programar ni editar código: la skill se encarga de preparar el proyecto, alinear el audio, programar las escenas, verificar los fotogramas clave y renderizar el vídeo.
 
 ### 1. Inicia la conversación con un tema o idea
 
@@ -74,25 +74,25 @@ Antes de escribir el guion o generar gráficos, la IA te hará **11 preguntas r�
 | Aspecto | Qué defines en la entrevista |
 | :--- | :--- |
 | **1–3. Contenido y formato** | Nicho y tema exacto, público objetivo, plataforma (Shorts, Reels, TikTok) y duración (`30s`, `45s` o `60s`). |
-| **4–7. Identidad visual** | Estilo artístico general, paleta de 2–3 colores, tipografía, si quieres personaje animado o solo objetos/gráficas, y 2–4 escenarios clave. |
-| **8–10. Audio y narrativa** | Si usarás **tu voz grabada**, **locución externa** o **modo sin voz**; tipo de subtítulos/carteles, estilo de música, tono y cierre. |
+| **4–7. Identidad visual** | Estilo (`neon-tech`, `editorial`, `comic`, `documental`, `terror` o `libreta`), paleta, tipografía, personaje o solo infografías, y 2–4 escenarios clave. |
+| **8–10. Audio y narrativa** | Si usarás **tu voz grabada**, **locución externa** o **modo sin voz**; subtítulos karaoke/carteles, estilo de música, tono y cierre. |
 | **11. Referencia (opcional)** | Una **URL** de vídeo, canal o web para analizar su gancho, ritmo de cortes, paleta y estilo visual (puedes responder *«ninguna»*). |
 
-### 3. Aprueba el guion
+### 3. Aprueba el guion y el *Shot List*
 
-Con tus respuestas, la IA creará el guion limpio (listo para leer o subtitular, sin notas técnicas) en `Guiones/<N> - <Título>.txt` y te lo mostrará completo para que des el visto bueno o pidas ajustes antes de producir las escenas.
+Con tus respuestas, la IA redactará el guion limpio en `Guiones/<N> - <Título>.txt` junto con un **guion técnico (*Shot List*)** plano por plano (movimiento de cámara intencional, transición, animación y SFX acorde al tono) para que des el visto bueno antes de producir.
 
 ### 4. Audio o modo sin voz
 
-- **Si elegiste usar voz:** la IA te pedirá guardar tu grabación en la carpeta `Audios/`. Luego ejecutará `faster-whisper` para detectar el segundo exacto de cada palabra y sincronizar cortes, gestos, subtítulos y efectos de sonido.
-- **Si elegiste modo sin voz:** la IA calculará automáticamente un ritmo cómodo de lectura (`scripts/generar_tiempos_sin_voz.py`) para sincronizar subtítulos, transiciones y SFX con la música.
+- **Si elegiste usar voz:** guarda tu grabación en `Audios/`. La IA la limpiará (filtro de graves + compresión suave), la alineará palabra por palabra con `faster-whisper` y aplicará **ducking automático** para que la música baje cuando hablas.
+- **Si elegiste modo sin voz:** la IA calculará automáticamente un ritmo cómodo de lectura (`scripts/generar_tiempos_sin_voz.py`) para sincronizar subtítulos karaoke, transiciones y SFX con la música.
 
-### 5. Recibe tu vídeo listo
+### 5. Revisión visual y vídeo listo
 
-La IA preparará los escenarios 3D (`1536×2752` + mapas de profundidad `_prof.png`), programará los planos en Remotion y renderizará el resultado final en `Vídeos listos/`:
+Antes del render completo, la skill valida la legibilidad y zona segura en fotogramas clave (`remotion still`) y entrega el resultado final en `Vídeos listos/`:
 
-- **`<Título>.mp4`**: vídeo vertical `1080×1920` a `30 FPS` con audio normalizado a `-14 LUFS`.
-- **`<Título>.txt`**: título sugerido, descripción, hashtags y créditos musicales listos para copiar y publicar.
+- **`<Título> (0).mp4`**: vídeo vertical `1080×1920` a `30 FPS` con audio normalizado a `-14 LUFS`.
+- **`<Título> (0).txt`**: título sugerido, descripción, hashtags y créditos musicales listos para copiar y publicar.
 
 <details>
 <summary>🛠️ Comandos útiles del proyecto (opcional para usuarios técnicos)</summary>
@@ -101,21 +101,23 @@ Si quieres inspeccionar o ejecutar pasos manualmente dentro del proyecto generad
 
 - **Comprobar entorno:** `./shorts.cmd comprobar` (Windows) o `./shorts comprobar` (macOS/Linux)
 - **Vista previa interactiva (Remotion Studio):** `npm run estudio`
+- **Validar TypeScript:** `python herramientas/shorts.py tsc`
 - **Alinear voz manualmente:** `python herramientas/shorts.py voz <N>`
-- **Renderizar vídeo manualmente:** `python herramientas/shorts.py montar <N>`
+- **Renderizar vídeo manualmente:** `python herramientas/shorts.py montar <N>` (añade `--variante S` para generar variaciones)
 
 </details>
 
 ---
 
-## 🧩 Tecnologías y arquitectura
+## ✨ Qué incluye el motor mejorado
 
-| Tecnología | Función en el flujo |
+| Capacidad | Detalle |
 | :--- | :--- |
-| **Remotion + React 18 + TypeScript** | Renderizado cuadro por cuadro (`1080×1920`, `30 FPS`), animaciones SVG, carteles HTML fijos y subtítulos sincronizados. |
-| **Three.js + React Three Fiber (`@remotion/three`)** | Proyección de escenarios sobre malla 3D con mapas de profundidad (`_prof.png`) y movimiento de cámara parallax. |
-| **Python + `faster-whisper`** | Alineación automática palabra por palabra entre tu audio y el guion. |
-| **FFmpeg (`imageio-ffmpeg`, `av`, `numpy`)** | Recorte/escalado de fondos, mezcla de voz + música + SFX y normalización a `-14 LUFS`. |
+| **Temas visuales (`tema.ts`)** | Presets `neon-tech`, `editorial`, `comic`, `documental`, `terror` y `libreta` (paleta, tipografía, textura, etalonaje y subtítulos). |
+| **Cámara y transiciones (`escena.tsx`)** | Movimientos intencionales (`push-in`, `pull-out`, `pan`, `tilt`, `dolly-parallax`, `estático`) y transiciones limpias (`corte`, `whip`, `slide`, `fundido`, `cortinilla`, `glitch`) sin zooms aleatorios. |
+| **Animaciones e infografía (`motion.tsx`)** | Primitivas con `spring()` (`Aparecer`, `Escalonar`, `GanchoCinetico`), `TrazoSVG`, `FlechaAnimada`, `ResaltadoMarcador`, `ContadorAnimado`, `BarraComparativa`, `TarjetaDato`, `MaquinaEscribir`, `ReveladoMascara` y `CheckAnimado`. |
+| **Subtítulos karaoke (`video.tsx`)** | Grupos de 1–3 palabras con palabra activa resaltada en tiempo real, pop con `spring()` y zona segura para Shorts/Reels/TikTok. |
+| **Audio y SFX (`public/comun/sfx/`, `shorts.py`)** | Biblioteca categorizada (`whoosh_corto/medio/suave`, `riser`, `sub_drop`, `boom`, `swish_texto`, `pop_suave`, `click_ui`, `tecla`, `ding_acierto`, `error_buzz`, `glitch_sfx`, `obturador`), control de densidad y *ducking* (`sidechaincompress`) a `-14 LUFS`. |
 
 ---
 
@@ -126,11 +128,11 @@ creador-shorts-skill/
 ├── README.md
 └── skills/
     └── creador-shorts/
-        ├── SKILL.md                  # Flujo completo y reglas de la skill
-        ├── references/               # Guías de guion, estilo y arquitectura del motor
-        ├── scripts/                  # Scripts Python (escenarios 3D y tiempos sin voz)
+        ├── SKILL.md                  # Flujo completo, entrevista y reglas de calidad
+        ├── references/               # Guías de guion, estilo, temas y arquitectura del motor
+        ├── scripts/                  # Scripts Python (escenarios 3D suavizados y tiempos sin voz)
         └── assets/
-            └── plantilla/            # Plantilla base (Remotion, Three.js, audios, SFX y fuentes)
+            └── plantilla/            # Plantilla base (Remotion, Three.js, motion.tsx, temas, SFX y fuentes)
 ```
 
 ---
@@ -140,6 +142,6 @@ creador-shorts-skill/
 Consulta [skills/creador-shorts/assets/plantilla/LICENCIAS.txt](skills/creador-shorts/assets/plantilla/LICENCIAS.txt) para el detalle completo:
 
 - **Uso de la plantilla:** puedes crear y monetizar tus propios shorts; no está permitido revender ni redistribuir la plantilla como producto independiente.
-- **Música incluida:** *Sneaky Snitch* y *Mischief Maker* de Kevin MacLeod (`incompetech.com`), bajo licencia Creative Commons BY 4.0 (la plantilla añade el crédito automáticamente en el `.txt` final).
-- **Efectos de sonido y tipografías:** SFX sintetizados o CC0; fuentes *Montserrat* y *Caveat* bajo SIL Open Font License 1.1.
+- **Música incluida:** *Sneaky Snitch*, *Mischief Maker*, *Marty Gots a Plan*, *Local Forecast - Elevator* y *Lobby Time* de Kevin MacLeod (`incompetech.com`), bajo licencia Creative Commons BY 4.0 (la plantilla añade el crédito automáticamente en el `.txt` final).
+- **Efectos de sonido y tipografías:** SFX sintetizados por código (sin licencia que citar) y *whooshes* clásicos CC0; fuentes *Montserrat* y *Caveat* bajo SIL Open Font License 1.1.
 - **Motor y librerías:** Three.js, React Three Fiber y `faster-whisper` (MIT); Remotion sujeto a [remotion.dev/license](https://www.remotion.dev/license).

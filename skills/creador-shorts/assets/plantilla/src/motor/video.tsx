@@ -1,11 +1,12 @@
 // Un short = una lista de planos (cada uno empieza en una palabra de la voz) + sonidos anclados a palabras + música.
-// Esto monta las secuencias, los subtítulos de 1-2 palabras y el audio. Cada idea solo describe sus planos.
+// Monta las secuencias, los subtítulos tipo karaoke adaptados al tema y el audio con transiciones limpias.
 import React, { useEffect, useState } from "react";
-import { AbsoluteFill, Audio, Sequence, cancelRender, continueRender, delayRender, interpolate, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Audio, Sequence, cancelRender, continueRender, delayRender, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { cargarTextura, clamp, useRecursos } from "./cine";
 import { Fondos, FondosProvider, SOLAPE, Transicion, Transiciones } from "./escena";
-import { FPS, Tiempos, VozProvider, segundoDe } from "./voz";
-import { VarianteProvider, elige, versionFondo } from "./variante";
+import { Tema, TemaId, TemaProvider, resolverTema, useTema } from "./tema";
+import { Palabra, Tiempos, VozProvider, FPS, segundoDe } from "./voz";
+import { VarianteProvider, azar, elige, versionFondo } from "./variante";
 import niveles from "../../public/comun/niveles.json";
 
 export type PlanoDef = {
@@ -13,10 +14,12 @@ export type PlanoDef = {
   empieza: string | null; // palabra(s) de la voz donde empieza el plano (null = el primero)
   vez?: number; // si la palabra se repite: 0 = la primera vez, 1 = la segunda…
   entrada: Transicion;
+  enfasis?: string[]; // palabras clave opcionales donde aplicar micro-énfasis con spring
 };
 export type SonidoDef = { archivo: string; en: string; vez?: number; retraso?: number; vol?: number; corta?: number };
 export type IdeaDef = {
   id: string;
+  tema?: TemaId | Partial<Tema>;
   fondos: string[]; // public/ideas/<id>/<nombre>.jpg y <nombre>_prof.png
   planos: PlanoDef[];
   sonidos: SonidoDef[];
@@ -52,28 +55,31 @@ const useLetras = () => {
   return lista;
 };
 
-// ---------------------------------------------------------------- subtítulos (frases cortas de 1-3 palabras con ritmo fluido, sin parpadeos de 2 fotogramas)
-const grupos = (t: Tiempos) => {
+// ---------------------------------------------------------------- subtítulos tipo karaoke (1-3 palabras, pop con spring, adaptados al Tema)
+type GrupoSub = { palabras: Palabra[]; ini: number; fin: number };
+
+const grupos = (t: Tiempos): GrupoSub[] => {
   const ps = t.palabras;
-  const out: { texto: string; ini: number }[] = [];
+  const out: GrupoSub[] = [];
   let i = 0;
   while (i < ps.length) {
-    let texto = ps[i].p;
+    const grupo = [ps[i]];
+    let len = ps[i].p.length;
     const ini = ps[i].ini;
     let fin = ps[i].fin;
     let j = i + 1;
-    // Junta palabras cortas o muy rápidas (<= 3 letras o duración < 0.24s) hasta 3 palabras o ~16 caracteres
     while (j < ps.length && j - i < 3) {
       const prevTermina = /[.,?!:;]$/.test(ps[j - 1].p);
       const cortaPrev = ps[j - 1].p.replace(/[¿?¡!.,:;]/g, "").length <= 3 || fin - ini < 0.24;
       const cortaSig = ps[j].p.replace(/[¿?¡!.,:;]/g, "").length <= 3 || ps[j].fin - ps[j].ini < 0.18;
-      const cabe = texto.length + 1 + ps[j].p.length <= 16;
+      const cabe = len + 1 + ps[j].p.length <= 16;
       if (prevTermina || !cabe || (!cortaPrev && !cortaSig)) break;
-      texto = `${texto} ${ps[j].p}`;
+      grupo.push(ps[j]);
+      len += 1 + ps[j].p.length;
       fin = ps[j].fin;
       j++;
     }
-    out.push({ texto, ini });
+    out.push({ palabras: grupo, ini, fin });
     i = j;
   }
   return out;
@@ -81,37 +87,58 @@ const grupos = (t: Tiempos) => {
 
 const Subtitulos: React.FC<{ tiempos: Tiempos }> = ({ tiempos }) => {
   const f = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tema = useTema();
   const t = f / FPS;
   const gs = grupos(tiempos);
-  let actual: { texto: string; ini: number } | null = null;
+  let actual: GrupoSub | null = null;
   for (const g of gs) if (t >= g.ini - 0.03) actual = g;
   const ultima = tiempos.palabras[tiempos.palabras.length - 1];
-  if (!actual || t > ultima.fin + 0.5) return null;
-  const edad = Math.max(0, (t - (actual.ini - 0.03)) * FPS);
-  const escala = interpolate(edad, [0, 3], [0.92, 1], clamp);
+  if (!actual || t > ultima.fin + 0.45) return null;
+
+  const edadFrames = Math.max(0, (t - (actual.ini - 0.03)) * FPS);
+  const pop = spring({ frame: edadFrames, fps, config: { damping: 14, stiffness: 260, mass: 0.6 } });
+  const escala = interpolate(pop, [0, 1], [0.88, 1]);
+  const s = tema.subtitulo;
+  const llevaTrazo = tema.id === "comic" || tema.id === "libreta";
+
   return (
     <AbsoluteFill style={{ alignItems: "center", pointerEvents: "none" }}>
       <div
         style={{
           position: "absolute",
-          top: 1410,
-          padding: "4px 22px 6px",
-          background: "linear-gradient(177deg, rgba(253,224,71,0.94) 0%, rgba(250,204,21,0.9) 100%)",
-          borderRadius: 12,
-          transform: `rotate(-1deg) scale(${escala})`,
-          boxShadow: "0 6px 0 rgba(24,24,27,0.22)",
-          fontFamily: "Montserrat",
+          top: 1380,
+          padding: "8px 24px 10px",
+          background: s.fondo,
+          border: s.borde !== "none" ? s.borde : undefined,
+          borderRadius: s.radio,
+          transform: `rotate(${s.rotacion}deg) scale(${escala})`,
+          boxShadow: s.sombra,
+          fontFamily: tema.fuenteTitulo,
           fontWeight: 900,
-          fontSize: 68,
-          color: "#fcfaf2",
-          letterSpacing: -1,
-          WebkitTextStroke: "10px #18181b",
-          paintOrder: "stroke fill",
-          textShadow: "0 5px 0 rgba(24,24,27,0.5)",
+          fontSize: 64,
+          letterSpacing: -0.5,
           whiteSpace: "nowrap",
+          display: "flex",
+          gap: 14,
         }}
       >
-        {actual.texto}
+        {actual.palabras.map((pal, idx) => {
+          const activa = t >= pal.ini - 0.02 && t <= pal.fin + 0.06;
+          return (
+            <span
+              key={idx}
+              style={{
+                color: activa ? s.activo : s.texto,
+                WebkitTextStroke: llevaTrazo ? "9px #18181b" : undefined,
+                paintOrder: llevaTrazo ? "stroke fill" : undefined,
+                textShadow: llevaTrazo ? "0 4px 0 rgba(24,24,27,0.5)" : "0 2px 10px rgba(0,0,0,0.45)",
+              }}
+            >
+              {pal.p}
+            </span>
+          );
+        })}
       </div>
     </AbsoluteFill>
   );
@@ -120,23 +147,28 @@ const Subtitulos: React.FC<{ tiempos: Tiempos }> = ({ tiempos }) => {
 // ---------------------------------------------------------------- el vídeo
 export const duracionDe = (t: Tiempos) => Math.ceil((t.duracion + 0.6) * FPS);
 
-const MUSICAS = ["local-forecast-elevator.mp3", "lobby-time.mp3"];
+const MUSICAS = ["local-forecast-elevator.mp3", "lobby-time.mp3", "marty-gots-a-plan.mp3"];
+const WHOOSHES = ["whoosh_corto.wav", "whoosh_medio.wav", "whoosh_suave.wav"];
 
 export const VideoShort: React.FC<{ idea: IdeaDef; tiempos: Tiempos; sinVoz?: boolean; variante?: number }> = ({ idea, tiempos, sinVoz, variante = 0 }) => {
   const letrasListas = useLetras();
+  const tema = resolverTema(idea.tema);
   const fondos = useRecursos<Fondos>(`fondos-${idea.id}-${variante}`, async () => {
     const pares = await Promise.all(
       idea.fondos.map(async (n) => {
         const v = versionFondo(variante, idea.id, n);
-        const [mapa, prof] = await Promise.all([cargarTextura(staticFile(`ideas/${idea.id}/${n}${v}.jpg`), true, true), cargarTextura(staticFile(`ideas/${idea.id}/${n}${v}_prof.png`), false, true)]);
+        const [mapa, prof] = await Promise.all([
+          cargarTextura(staticFile(`ideas/${idea.id}/${n}${v}.jpg`), true, true),
+          cargarTextura(staticFile(`ideas/${idea.id}/${n}${v}_prof.png`), false, true),
+        ]);
         return [n, { mapa, prof }] as const;
       }),
     );
     return Object.fromEntries(pares);
   });
   if (!fondos || !letrasListas) return null;
+
   const total = duracionDe(tiempos);
-  // cortes: el plano nuevo entra 2 fotogramas antes de la palabra
   const cortes = idea.planos.map((p) => (p.empieza === null ? 0 : Math.round(segundoDe(tiempos, p.empieza, 0, p.vez ?? 0) * FPS) - 2));
   cortes.push(total);
   const O = SOLAPE;
@@ -144,54 +176,73 @@ export const VideoShort: React.FC<{ idea: IdeaDef; tiempos: Tiempos; sinVoz?: bo
   const musica = `comun/musica/${pista}`;
   const volMusica = vol(`musica/${pista}`);
   const fin = Math.round(tiempos.palabras[tiempos.palabras.length - 1].fin * FPS);
+
+  // Control de densidad para SFX automáticos de transición (mínimo 12 frames = 0.4s entre disparos)
+  let ultimoSfxAuto = -999;
+
   return (
-    <FondosProvider value={fondos}>
-      <AbsoluteFill style={{ backgroundColor: "#faf6ec" }}>
-        {idea.planos.map((p, i) => {
-          const desde = cortes[i] - (i > 0 ? O : 0);
-          const hasta = cortes[i + 1] + (i < idea.planos.length - 1 ? O : 0);
-          const salida = i < idea.planos.length - 1 ? idea.planos[i + 1].entrada : "nada";
-          // en los planos largos, un acercón de golpe en la palabra que cae más cerca de la mitad
-          const medio = (cortes[i] + cortes[i + 1]) / 2;
-          const enPalabra = tiempos.palabras.map((w) => Math.round(w.ini * FPS)).filter((g) => g > cortes[i] + 0.9 * FPS && g < cortes[i + 1] - 0.9 * FPS);
-          const golpe = cortes[i + 1] - cortes[i] >= 2.2 * FPS && enPalabra.length ? enPalabra.reduce((a, b) => (Math.abs(b - medio) < Math.abs(a - medio) ? b : a)) - desde : undefined;
-          return (
-            <Sequence key={i} from={desde} durationInFrames={hasta - desde}>
-              <VozProvider tiempos={tiempos} desde={desde}>
-                <VarianteProvider value={{ semilla: variante, plano: i }}>
-                  <Transiciones id={`t${i}`} dur={hasta - desde} entrada={i === 0 ? "nada" : p.entrada} salida={salida} golpe={golpe}>
-                    <p.C dur={hasta - desde} />
-                  </Transiciones>
-                </VarianteProvider>
-              </VozProvider>
-            </Sequence>
-          );
-        })}
-        <Subtitulos tiempos={tiempos} />
-        {!sinVoz && <Audio src={staticFile(`voces/${idea.id}/voz.mp3`)} />}
-        <Audio
-          src={staticFile(musica)}
-          loop
-          volume={(g) => interpolate(g, [0, 10, fin, fin + 10, total - 6, total], [0, volMusica, volMusica, volMusica * 4, volMusica * 4, 0], clamp)}
-        />
-        {/* un whoosh en cada barrido */}
-        {idea.planos.map((p, i) =>
-          i > 0 && p.entrada === "barrido" ? (
-            <Sequence key={`w${i}`} from={Math.max(0, cortes[i] - 9)}>
-              <Audio src={staticFile("comun/sfx/whoosh.wav")} volume={vol("sfx/whoosh.wav")} />
-            </Sequence>
-          ) : null,
-        )}
-        {idea.sonidos.map((s, i) => {
-          const ruta = `comun/sfx/${s.archivo}`;
-          const f0 = Math.round((segundoDe(tiempos, s.en, 0, s.vez ?? 0) + (s.retraso ?? 0)) * FPS);
-          return (
-            <Sequence key={`s${i}`} from={Math.max(0, f0)} durationInFrames={s.corta}>
-              <Audio src={staticFile(ruta)} volume={vol(`sfx/${s.archivo}`) * (s.vol ?? 1)} />
-            </Sequence>
-          );
-        })}
-      </AbsoluteFill>
-    </FondosProvider>
+    <TemaProvider value={tema}>
+      <FondosProvider value={fondos}>
+        <AbsoluteFill style={{ backgroundColor: tema.fondo }}>
+          {idea.planos.map((p, i) => {
+            const desde = cortes[i] - (i > 0 ? O : 0);
+            const hasta = cortes[i + 1] + (i < idea.planos.length - 1 ? O : 0);
+            const salida = i < idea.planos.length - 1 ? idea.planos[i + 1].entrada : "corte";
+            const enfasisFrames = p.enfasis?.map((pal) => Math.round(segundoDe(tiempos, pal, Math.max(0, desde / FPS)) * FPS) - desde);
+            return (
+              <Sequence key={i} from={desde} durationInFrames={hasta - desde}>
+                <VozProvider tiempos={tiempos} desde={desde}>
+                  <VarianteProvider value={{ semilla: variante, plano: i }}>
+                    <Transiciones id={`t${i}`} dur={hasta - desde} entrada={i === 0 ? "corte" : p.entrada} salida={salida} enfasisFrames={enfasisFrames}>
+                      <p.C dur={hasta - desde} />
+                    </Transiciones>
+                  </VarianteProvider>
+                </VozProvider>
+              </Sequence>
+            );
+          })}
+          <Subtitulos tiempos={tiempos} />
+          {!sinVoz && <Audio src={staticFile(`voces/${idea.id}/voz.mp3`)} />}
+          <Audio
+            src={staticFile(musica)}
+            loop
+            volume={(g) => interpolate(g, [0, 12, fin, fin + 24, total - 10, total], [0, volMusica, volMusica, volMusica * 2.1, volMusica * 2.1, 0], clamp)}
+          />
+          {idea.planos.map((p, i) => {
+            if (i === 0) return null;
+            const fCorte = Math.max(0, cortes[i] - 4);
+            if (fCorte - ultimoSfxAuto < 12) return null;
+            if (p.entrada === "whip" || p.entrada === "barrido" || p.entrada === "slide") {
+              ultimoSfxAuto = fCorte;
+              const archivo = WHOOSHES[i % WHOOSHES.length];
+              const varVol = 0.85 + azar(i + 1, "vol", idea.id) * 0.2;
+              return (
+                <Sequence key={`w${i}`} from={fCorte} durationInFrames={22}>
+                  <Audio src={staticFile(`comun/sfx/${archivo}`)} volume={vol(`sfx/${archivo}`) * varVol} />
+                </Sequence>
+              );
+            }
+            if (p.entrada === "glitch") {
+              ultimoSfxAuto = fCorte;
+              return (
+                <Sequence key={`g${i}`} from={Math.max(0, cortes[i] - 2)} durationInFrames={16}>
+                  <Audio src={staticFile("comun/sfx/glitch_sfx.wav")} volume={vol("sfx/glitch_sfx.wav")} />
+                </Sequence>
+              );
+            }
+            return null;
+          })}
+          {idea.sonidos.map((s, i) => {
+            const ruta = `comun/sfx/${s.archivo}`;
+            const f0 = Math.round((segundoDe(tiempos, s.en, 0, s.vez ?? 0) + (s.retraso ?? 0)) * FPS);
+            return (
+              <Sequence key={`s${i}`} from={Math.max(0, f0)} durationInFrames={s.corta}>
+                <Audio src={staticFile(ruta)} volume={vol(`sfx/${s.archivo}`) * (s.vol ?? 1)} />
+              </Sequence>
+            );
+          })}
+        </AbsoluteFill>
+      </FondosProvider>
+    </TemaProvider>
   );
 };
