@@ -176,6 +176,7 @@ export const VideoShort: React.FC<{ idea: IdeaDef; tiempos: Tiempos; sinVoz?: bo
   const musica = `comun/musica/${pista}`;
   const volMusica = vol(`musica/${pista}`);
   const fin = Math.round(tiempos.palabras[tiempos.palabras.length - 1].fin * FPS);
+  const f0 = Math.max(13, Math.min(fin, total - 35));
 
   // Control de densidad para SFX automáticos de transición (mínimo 12 frames = 0.4s entre disparos)
   let ultimoSfxAuto = -999;
@@ -206,7 +207,11 @@ export const VideoShort: React.FC<{ idea: IdeaDef; tiempos: Tiempos; sinVoz?: bo
           <Audio
             src={staticFile(musica)}
             loop
-            volume={(g) => interpolate(g, [0, 12, fin, fin + 24, total - 10, total], [0, volMusica, volMusica, volMusica * 2.1, volMusica * 2.1, 0], clamp)}
+            volume={(g) =>
+              total >= 48
+                ? interpolate(g, [0, 12, f0, f0 + 24, total - 10, total], [0, volMusica, volMusica, volMusica * 2.1, volMusica * 2.1, 0], clamp)
+                : interpolate(g, [0, Math.max(1, total - 1)], [volMusica, 0], clamp)
+            }
           />
           {idea.planos.map((p, i) => {
             if (i === 0) return null;

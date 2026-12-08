@@ -98,11 +98,18 @@ def numero(args):
     return n
 
 
-def guion(n):
+def guion_opcional(n):
     f = next(GUIONES.glob(f"{n} - *.txt"), None)
-    if not f:
-        fallo(f"No encuentro el guion de la idea {n} en la carpeta «Guiones».")
-    return f.read_text(encoding="utf-8").strip()
+    return f.read_text(encoding="utf-8").strip() if f else None
+
+
+def buscar_audios():
+    carpetas = [TU_VOZ, RAIZ / "Audios shorts"]
+    encontrados = []
+    for carpeta in carpetas:
+        if carpeta.exists():
+            encontrados.extend(p for p in carpeta.iterdir() if p.is_file() and p.suffix.lower() in AUDIOS)
+    return sorted(encontrados, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
 def cmd_comprobar(_):
@@ -134,15 +141,23 @@ def cmd_ideas(_):
         print("No hay ideas registradas todavía en IDEAS.")
         return
     for n, d in IDEAS.items():
-        print(f"\n{n}. {d['titulo']}\n   {guion(n)}")
+        print(f"\n{n}. {d.get('titulo', f'Idea {n}')}\n   {guion_opcional(n) or '(sin guion previo)'}")
 
 
 def cmd_voz(args):
     n = numero(args)
-    audios = sorted([p for p in TU_VOZ.iterdir() if p.suffix.lower() in AUDIOS], key=lambda p: p.stat().st_mtime, reverse=True) if TU_VOZ.exists() else []
-    if not audios:
-        fallo("No hay ningún audio en la carpeta «Audios». Graba tu voz leyendo el guion y déjala ahí (mp3, wav o m4a).")
-    original = audios[0]
+    audio_arg = args[args.index("--audio") + 1] if "--audio" in args else None
+    if audio_arg:
+        original = Path(audio_arg)
+        if not original.is_absolute():
+            original = (RAIZ / original).resolve()
+        if not original.exists():
+            fallo(f"No encuentro el archivo de audio «{audio_arg}».")
+    else:
+        audios = buscar_audios()
+        if not audios:
+            fallo("No hay ningún audio en «Audios» ni en «Audios shorts». Deja tu grabación ahí (mp3, wav o m4a) o pasa --audio <ruta>.")
+        original = audios[0]
     print(f"Uso la voz «{original.name}» para la idea {n}.")
     destino = VOCES / str(n)
     destino.mkdir(parents=True, exist_ok=True)
@@ -152,45 +167,61 @@ def cmd_voz(args):
         filtros_voz.append(f"atempo={RITMO_VOZ}")
     filtros_voz.append("loudnorm=I=-18:TP=-2:LRA=9")
     subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(original), "-af", ",".join(filtros_voz), "-ar", "44100", "-ac", "1", "-b:a", "192k", str(voz)], check=True)
-    texto = guion(n)
-    palabras_guion = texto.split()
+    texto = guion_opcional(n)
     print("Escuchando la voz palabra a palabra (la primera vez descarga el modelo, ~500 MB)…", flush=True)
     from faster_whisper import WhisperModel
 
     modelo = WhisperModel(os.environ.get("SHORTS_WHISPER", "small"), device="cpu", compute_type="int8")
-    segs, _ = modelo.transcribe(str(voz), language="es", word_timestamps=True, vad_filter=False, condition_on_previous_text=False, initial_prompt=texto)
+    segs, _ = modelo.transcribe(
+        str(voz),
+        language="es",
+        word_timestamps=True,
+        vad_filter=False,
+        condition_on_previous_text=False,
+        **({"initial_prompt": texto} if texto else {}),
+    )
     oidas = [(w.word.strip(), float(w.start), float(w.end)) for s in segs for w in (s.words or []) if w.word.strip()]
     if not oidas:
         fallo("No se oye ninguna palabra en ese audio. Vuelve a grabar el audio leyendo el guion.")
-    a = [normal(w) for w in palabras_guion]
-    b = [normal(w) for w, _, _ in oidas]
-    tiempos = [None] * len(a)
-    for blq in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
-        for k in range(blq.size):
-            tiempos[blq.a + k] = (oidas[blq.b + k][1], oidas[blq.b + k][2])
     total = duracion(voz)
-    claras = sum(1 for t in tiempos if t is not None)
-    i = 0
-    while i < len(a):
-        if tiempos[i] is None:
-            j = i
-            while j < len(a) and tiempos[j] is None:
-                j += 1
-            t0 = tiempos[i - 1][1] if i > 0 else 0.0
-            t1 = tiempos[j][0] if j < len(a) else total
-            paso = max(t1 - t0, 0.05) / (j - i)
-            for k in range(i, j):
-                tiempos[k] = (t0 + paso * (k - i), t0 + paso * (k - i + 1))
-            i = j
-        else:
-            i += 1
-    palabras = [{"p": w, "ini": round(t[0], 2), "fin": round(t[1], 2)} for w, t in zip(palabras_guion, tiempos)]
+    if texto:
+        palabras_guion = texto.split()
+        a = [normal(w) for w in palabras_guion]
+        b = [normal(w) for w, _, _ in oidas]
+        tiempos = [None] * len(a)
+        for blq in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+            for k in range(blq.size):
+                tiempos[blq.a + k] = (oidas[blq.b + k][1], oidas[blq.b + k][2])
+        claras = sum(1 for t in tiempos if t is not None)
+        i = 0
+        while i < len(a):
+            if tiempos[i] is None:
+                j = i
+                while j < len(a) and tiempos[j] is None:
+                    j += 1
+                t0 = tiempos[i - 1][1] if i > 0 else 0.0
+                t1 = tiempos[j][0] if j < len(a) else total
+                paso = max(t1 - t0, 0.05) / (j - i)
+                for k in range(i, j):
+                    tiempos[k] = (t0 + paso * (k - i), t0 + paso * (k - i + 1))
+                i = j
+            else:
+                i += 1
+        palabras = [{"p": w, "ini": round(t[0], 2), "fin": round(t[1], 2)} for w, t in zip(palabras_guion, tiempos)]
+        if claras < 0.7 * len(a):
+            print("  ⚠ Parece que la voz no dice el guion tal cual. Revisa los tiempos generados.")
+    else:
+        palabras = [{"p": w, "ini": round(ini, 2), "fin": round(fin, 2)} for w, ini, fin in oidas]
+        claras = len(palabras)
+        GUIONES.mkdir(parents=True, exist_ok=True)
+        titulo_g = IDEAS[n].get("titulo", f"Idea {n}")
+        guion_auto = GUIONES / f"{n} - {titulo_g}.txt"
+        guion_auto.write_text(" ".join(w["p"] for w in palabras), encoding="utf-8")
+        print(f"  ✓ Transcripción automática guardada en «{guion_auto.name}».")
     (destino / "voz.tiempos.json").write_text(json.dumps({"duracion": round(total, 2), "palabras": palabras}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"✓ Voz preparada: {len(palabras)} palabras en {total:.1f} s ({claras} oídas con claridad).")
-    if claras < 0.7 * len(a):
-        print("  ⚠ Parece que la voz no dice el guion tal cual. Vuelve a grabar leyendo el guion exacto.")
-    if total > 65:
-        print("  ⚠ La voz dura más de 65 s: comprueba que solo grabaste el guion de esta idea.")
+    if total > 95:
+        print("  ⚠ La voz dura más de 95 s: comprueba que solo grabaste el guion de esta idea.")
     print(f"  Siguiente:  shorts montar {n}")
 
 
@@ -217,7 +248,8 @@ def cmd_montar(args):
     if r.returncode != 0 or not bruto.exists():
         fallo(f"El motor no ha podido hacer el vídeo. Mira salida/short-{n}.log\n" + registro.read_text(encoding="utf-8")[-1500:])
     LISTOS.mkdir(exist_ok=True)
-    final = LISTOS / f"{n} - {d['titulo']} ({variante}).mp4"
+    titulo = d.get("titulo", f"Idea {n}")
+    final = LISTOS / f"{n} - {titulo} ({variante}).mp4"
     voz_mp3 = VOCES / str(n) / "voz.mp3"
     if d.get("sin_voz") or not voz_mp3.exists():
         subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(bruto), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", str(final)], check=True)
@@ -236,8 +268,10 @@ def cmd_montar(args):
             k, v = linea.split("\t", 1)
             creditos[k] = v
     pista = musica_de(variante, n)
+    subir = d.get("subir", titulo)
+    tags = d.get("tags", "")
     desc = f"{d['descripcion']}\n\n" if d.get("descripcion") else ""
-    final.with_suffix(".txt").write_text(f"{d['subir']}\n\n{desc}{d['tags']}\n\nMúsica: {creditos.get(pista, '')}\n", encoding="utf-8")
+    final.with_suffix(".txt").write_text(f"{subir}\n\n{desc}{tags}\n\nMúsica: {creditos.get(pista, '')}\n", encoding="utf-8")
     print(f"✓ Short listo en {time.time() - inicio:.0f} s: «{LISTOS.name}/{final.name}» (con su .txt)")
 
 

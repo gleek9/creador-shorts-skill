@@ -2,7 +2,7 @@
 // muñecos y objetos sobre él, movimientos de cámara con intención, transiciones limpias y ambiente.
 import React, { createContext, useContext } from "react";
 import * as THREE from "three";
-import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Easing, useCurrentFrame, useVideoConfig } from "remotion";
 import { Etalonaje, LienzoCine, Toma, V3, aPantalla, camaraDe, respirar, suave } from "./cine";
 import { CuadroParallax, EncuadreCuadro, tomaCuadro } from "./parallax";
 import { useTema } from "./tema";
@@ -181,9 +181,8 @@ export const Transiciones: React.FC<{
   salida: Transicion;
   enfasisFrames?: number[];
   children: React.ReactNode;
-}> = ({ id, dur, entrada, salida, enfasisFrames, children }) => {
+}> = ({ id, dur, entrada, salida, children }) => {
   const f = useCurrentFrame();
-  const { fps } = useVideoConfig();
   const tema = useTema();
   const ent = normalizarTransicion(entrada);
   const sal = normalizarTransicion(salida);
@@ -196,7 +195,7 @@ export const Transiciones: React.FC<{
 
   const desp = saleLat * -180 + entraLat * 180;
   const blur = esWhip ? Math.max(saleLat, entraLat) * 16 : 0;
-  const escalaBase = esWhip || saleLat > 0 || entraLat > 0 ? 1.06 : 1;
+  const escalaBase = 1; // sin salto de escala en transiciones laterales
 
   // Fundido suave
   let opacidad = 1;
@@ -217,17 +216,8 @@ export const Transiciones: React.FC<{
   const enGlitch = ent === "glitch" && f < 6;
   const glitchDesp = enGlitch ? Math.sin(f * 13.7) * 18 : 0;
 
-  // Énfasis con spring suave en palabras clave explícitas (sustituye al viejo ACERCON brusco)
-  let escalaEnfasis = 1;
-  if (enfasisFrames && enfasisFrames.length > 0) {
-    for (const fKey of enfasisFrames) {
-      if (f >= fKey && f < fKey + 18) {
-        const s = spring({ frame: f - fKey, fps, config: { damping: 14, stiffness: 220, mass: 0.7 } });
-        const vuelta = interpolate(f - fKey, [8, 18], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-        escalaEnfasis = Math.max(escalaEnfasis, 1 + 0.045 * s * vuelta);
-      }
-    }
-  }
+  // Sin micro-zoom global sobre toda la escena: el énfasis se aplica en subtítulos o animaciones internas
+  const escalaEnfasis = 1;
 
   return (
     <AbsoluteFill style={{ backgroundColor: ent === "fundido" || sal === "fundido" ? tema.fondo : undefined }}>
